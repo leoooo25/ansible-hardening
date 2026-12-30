@@ -1,0 +1,8 @@
+# Géré par Ansible, ne pas modifier à la main
+Port {{ hardening_ssh_port }}
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+MaxAuthTries 3
+AllowUsers {{ hardening_admin_user }}
+X11Forwarding no

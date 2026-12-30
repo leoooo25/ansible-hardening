@@ -1,0 +1,94 @@
+# le rôle : utilisateur admin, ssh, ufw, fail2ban, mises à jour auto
+
+- name: Installer les paquets de sécurité
+  ansible.builtin.apt:
+    name:
+      - ufw
+      - fail2ban
+      - unattended-upgrades
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Créer l'utilisateur d'administration
+  ansible.builtin.user:
+    name: "{{ hardening_admin_user }}"
+    groups: sudo
+    append: true
+    shell: /bin/bash
+
+- name: Autoriser ma clé SSH
+  ansible.posix.authorized_key:
+    user: "{{ hardening_admin_user }}"
+    key: "{{ hardening_admin_cle_publique }}"
+
+# validate : si le fichier sudoers est cassé, il n'est pas mis en place
+- name: Sudo sans mot de passe pour l'admin
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/{{ hardening_admin_user }}"
+    content: "{{ hardening_admin_user }} ALL=(ALL) NOPASSWD:ALL\n"
+    mode: "0440"
+    validate: visudo -cf %s
+
+# ssh doit avoir démarré une fois avant de valider sa config (sinon /run/sshd manque)
+- name: SSH tourne
+  ansible.builtin.service:
+    name: ssh
+    state: started
+    enabled: true
+
+# un fichier dans sshd_config.d : on ne touche pas au fichier d'ubuntu
+- name: Durcir SSH
+  ansible.builtin.template:
+    src: sshd.conf.j2
+    dest: /etc/ssh/sshd_config.d/10-durcissement.conf
+    mode: "0644"
+    validate: sshd -t -f %s
+  notify: Redémarrer SSH
+
+# --- pare-feu ---
+# ssh est ouvert AVANT d'activer ufw, sinon on se coupe la connexion
+- name: Ufw refuse tout ce qui entre par défaut
+  community.general.ufw:
+    default: deny
+    direction: incoming
+
+# limit : bloque une ip qui fait plus de 6 connexions en 30 s
+- name: Ufw ouvre SSH
+  community.general.ufw:
+    rule: limit
+    port: "{{ hardening_ssh_port | string }}"
+    proto: tcp
+
+- name: Ufw ouvre les ports web
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop: "{{ hardening_ports_ouverts }}"
+
+- name: Activer ufw
+  community.general.ufw:
+    state: enabled
+
+# --- fail2ban ---
+- name: Configurer fail2ban
+  ansible.builtin.template:
+    src: jail.local.j2
+    dest: /etc/fail2ban/jail.local
+    mode: "0644"
+  notify: Redémarrer fail2ban
+
+- name: Démarrer fail2ban
+  ansible.builtin.service:
+    name: fail2ban
+    state: started
+    enabled: true
+
+- name: Mises à jour de sécurité automatiques
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    mode: "0644"

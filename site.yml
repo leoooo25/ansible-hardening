@@ -1,0 +1,6 @@
+# applique le rôle hardening sur tous les serveurs de l'inventaire
+- name: Durcir les serveurs
+  hosts: serveurs
+  become: true
+  roles:
+    - hardening

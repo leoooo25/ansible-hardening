@@ -1,0 +1,9 @@
+# valeurs par défaut, on peut les changer dans l'inventaire ou avec -e
+hardening_admin_user: deploy
+hardening_admin_cle_publique: "{{ lookup('file', '~/.ssh/id_ed25519.pub') }}"
+hardening_ssh_port: 22
+hardening_ports_ouverts:
+  - "80"
+  - "443"
+hardening_fail2ban_essais: 5
+hardening_fail2ban_duree: 1h
