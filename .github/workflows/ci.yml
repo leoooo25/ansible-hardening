@@ -1,0 +1,44 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ansible-core ansible-lint
+      - run: ansible-galaxy collection install -r requirements.yml
+      - run: ansible-lint site.yml
+
+  test:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ansible-core
+      - run: ansible-galaxy collection install -r requirements.yml
+
+      - name: Serveur de test
+        run: |
+          docker build -t cible cible/
+          docker run -d --name cible --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock cible
+          sleep 5
+
+      # pas de vraie clé dans la ci, on en fabrique une
+      - name: Premier passage
+        run: |
+          ssh-keygen -t ed25519 -N '' -f /tmp/ci
+          ansible-playbook site.yml -e "hardening_admin_cle_publique='$(cat /tmp/ci.pub)'"
+
+      # le 2e passage ne doit rien changer (idempotence)
+      - name: Deuxième passage
+        run: |
+          ansible-playbook site.yml -e "hardening_admin_cle_publique='$(cat /tmp/ci.pub)'" | tee sortie.txt
+          grep -q 'changed=0' sortie.txt
